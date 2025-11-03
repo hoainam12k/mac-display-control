@@ -2,9 +2,14 @@
 
 ## For the Person Installing (Simple Steps)
 
-### 1. Get the Package
+### 1. Download the Package
 
-You should have received: **`mac-display-control-v1.0.0.tar.gz`** (46KB)
+**Option A: Download from GitHub Releases (Recommended)**
+1. Go to: [https://github.com/hoainam12k/mac-display-control/releases](https://github.com/hoainam12k/mac-display-control/releases)
+2. Download the latest `mac-display-control-vX.X.X.tar.gz` file
+
+**Option B: You Received the File**
+Someone shared **`mac-display-control-v1.0.0.tar.gz`** with you
 
 ### 2. Extract It
 
@@ -20,10 +25,13 @@ tar -xzf mac-display-control-v1.0.0.tar.gz
 Open Terminal and run:
 ```bash
 cd mac-display-control-v1.0.0
+chmod +x install.sh
 ./install.sh
 ```
 
 Enter your password when prompted (for `sudo`).
+
+> **Note:** The `chmod +x` command makes the installation script executable.
 
 ### 4. Done! Try it:
 

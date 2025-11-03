@@ -33,6 +33,12 @@ cp uninstall.sh "$BUILD_DIR/$PACKAGE_NAME/"
 cp README.md "$BUILD_DIR/$PACKAGE_NAME/"
 cp USAGE_EXAMPLES.md "$BUILD_DIR/$PACKAGE_NAME/"
 
+# Set executable permissions
+echo "🔧 Setting executable permissions..."
+chmod +x "$BUILD_DIR/$PACKAGE_NAME/mac-display-control"
+chmod +x "$BUILD_DIR/$PACKAGE_NAME/install.sh"
+chmod +x "$BUILD_DIR/$PACKAGE_NAME/uninstall.sh"
+
 # Create INSTALL.txt
 cat > "$BUILD_DIR/$PACKAGE_NAME/INSTALL.txt" << 'EOF'
 macOS Display Control Tool - Installation Instructions
@@ -42,8 +48,11 @@ QUICK INSTALL:
 --------------
 1. Extract this archive
 2. Open Terminal and navigate to the extracted folder
-3. Run: ./install.sh
-4. Follow the prompts
+3. Make install script executable: chmod +x install.sh
+4. Run: ./install.sh
+5. Follow the prompts
+
+Note: If you get "Permission denied", run: chmod +x install.sh
 
 MANUAL INSTALL:
 ---------------
@@ -108,7 +117,7 @@ echo ""
 echo "To distribute:"
 echo "  1. Copy ${PACKAGE_NAME}.tar.gz to the other Mac"
 echo "  2. Extract: tar -xzf ${PACKAGE_NAME}.tar.gz"
-echo "  3. Run: cd ${PACKAGE_NAME} && ./install.sh"
+echo "  3. Run: cd ${PACKAGE_NAME} && chmod +x install.sh && ./install.sh"
 echo ""
 
 # Cleanup

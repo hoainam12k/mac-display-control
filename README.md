@@ -15,40 +15,52 @@ A native Swift command-line tool to programmatically enable/disable macOS displa
 
 macOS doesn't provide a native way to disable external displays without physically disconnecting them. This tool solves that problem by using Core Graphics Display Configuration APIs to programmatically control display states.
 
-## Building
 
-### Requirements
+## Installation
 
-- macOS 10.15 or later
-- Swift 5.8 or later
-- Xcode Command Line Tools
+### Quick Install (from Release)
 
-### Compile
+1. **Download the latest release:**
+   - Go to [Releases](https://github.com/hoainam12k/mac-display-control/releases)
+   - Download `mac-display-control-vX.X.X.tar.gz`
 
-```bash
-swiftc -o mac-display-control \
-  Sources/SimpleMain.swift \
-  Sources/DisplayControl/DisplayManager.swift \
-  Sources/Config/ConfigManager.swift \
-  -framework CoreGraphics \
-  -framework IOKit \
-  -framework Foundation \
-  -parse-as-library
-```
+2. **Extract and install:**
+   ```bash
+   tar -xzf mac-display-control-v1.0.0.tar.gz
+   cd mac-display-control-v1.0.0
+   chmod +x install.sh
+   ./install.sh
+   ```
 
-Or use the provided build directory:
+3. **Configure your displays:**
+   ```bash
+   # List displays to get IDs
+   mac-display-control list
 
-```bash
-# The compiled binary is in .build/mac-display-control
-./mac-display-control help
-```
+   # Disable the displays you want (use --save to persist)
+   mac-display-control disable <DISPLAY_ID> --save
+   ```
+
+4. **Enable automatic monitoring:**
+   ```bash
+   mac-display-control install
+   ```
+
+Now your display configuration will automatically apply at every login!
+
+See [QUICK_START.md](QUICK_START.md) for detailed setup instructions.
+
+### Building from Source
+
+If you want to build from source instead, see [BUILDING.md](BUILDING.md).
+
 
 ## Usage
 
 ### List Displays
 
 ```bash
-./mac-display-control list
+mac-display-control list
 ```
 
 Output example:
@@ -76,22 +88,22 @@ The `list` command shows:
 
 ```bash
 # Temporarily disable display 5
-./mac-display-control disable 5
+mac-display-control disable 5
 
 # Disable and save configuration (will re-apply at startup)
-./mac-display-control disable 5 --save
+mac-display-control disable 5 --save
 ```
 
 ### Enable a Display
 
 ```bash
-./mac-display-control enable 5
+mac-display-control enable 5
 ```
 
 ### Restore Saved Configuration
 
 ```bash
-./mac-display-control restore
+mac-display-control restore
 ```
 
 This applies all saved display configurations (useful for testing before installing the LaunchAgent).
@@ -100,7 +112,7 @@ This applies all saved display configurations (useful for testing before install
 
 **Monitoring Mode (Default - Recommended):**
 ```bash
-./mac-display-control install
+mac-display-control install
 ```
 
 This will:
@@ -112,7 +124,7 @@ The monitoring daemon automatically re-disables displays if macOS re-enables the
 
 **Restore-Only Mode (Login Only):**
 ```bash
-./mac-display-control install --restore-only
+mac-display-control install --restore-only
 ```
 
 This mode only restores your display configuration once at login, without continuous monitoring. macOS may re-enable displays after unlock/wake events.
@@ -120,7 +132,7 @@ This mode only restores your display configuration once at login, without contin
 ### Uninstall LaunchAgent
 
 ```bash
-./mac-display-control uninstall
+mac-display-control uninstall
 ```
 
 This removes the LaunchAgent and stops automatic configuration restoration.
@@ -163,41 +175,6 @@ Plist location: `~/Library/LaunchAgents/com.mac-display-control.plist`
 Log files:
 - stdout: `/tmp/mac-display-control.log`
 - stderr: `/tmp/mac-display-control.error.log`
-
-## Installation for Daily Use
-
-1. Build the tool:
-   ```bash
-   swiftc -o mac-display-control \
-     Sources/SimpleMain.swift \
-     Sources/DisplayControl/DisplayManager.swift \
-     Sources/Config/ConfigManager.swift \
-     -framework CoreGraphics \
-     -framework IOKit \
-     -framework Foundation \
-     -parse-as-library
-   ```
-
-2. Move to a permanent location:
-   ```bash
-   sudo cp mac-display-control /usr/local/bin/
-   ```
-
-3. Configure your displays:
-   ```bash
-   # List displays to get IDs
-   mac-display-control list
-
-   # Disable the displays you want (use --save to persist)
-   mac-display-control disable <DISPLAY_ID> --save
-   ```
-
-4. Install the LaunchAgent:
-   ```bash
-   mac-display-control install
-   ```
-
-Now your display configuration will automatically apply at every login!
 
 ## Use Cases
 
@@ -266,6 +243,12 @@ Sources/
 - Cannot physically power off displays (only tells macOS to not use them)
 - Requires user to be logged in (LaunchAgent runs at login, not boot)
 - Monitoring mode uses minimal CPU (~0%) but runs continuously in the background
+
+## Tested Platform
+
+- **Tested on:** Apple Silicon (M1/M2/M3) running macOS Sequoia
+- **Intel Macs:** Not tested, but should work on macOS 10.15 (Catalina) or later
+- **Feedback welcome:** If you test on Intel or other macOS versions, please report your experience!
 
 ## License
 

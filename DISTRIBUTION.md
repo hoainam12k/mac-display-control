@@ -40,6 +40,9 @@ tar -xzf mac-display-control-v1.0.0.tar.gz
 # Navigate to folder
 cd mac-display-control-v1.0.0
 
+# Make install script executable
+chmod +x install.sh
+
 # Install
 ./install.sh
 
@@ -65,8 +68,8 @@ Create a Homebrew formula for easy installation:
 ```ruby
 class MacMonitorsControl < Formula
   desc "Control macOS displays from command line"
-  homepage "https://github.com/yourusername/mac-display-control"
-  url "https://github.com/yourusername/mac-display-control/releases/download/v1.0.0/mac-display-control-v1.0.0.tar.gz"
+  homepage "https://github.com/hoainam12k/mac-display-control"
+  url "https://github.com/hoainam12k/mac-display-control/releases/download/v1.0.0/mac-display-control-v1.0.0.tar.gz"
   sha256 "..." # Calculate with: shasum -a 256 mac-display-control-v1.0.0.tar.gz
 
   def install
@@ -77,7 +80,7 @@ end
 
 Then users can install with:
 ```bash
-brew install yourusername/tap/mac-display-control
+brew install hoainam12k/tap/mac-display-control
 ```
 
 ## What's Included in the Package
@@ -142,7 +145,7 @@ If users want to build from source instead:
 
 ```bash
 # Clone repository
-git clone https://github.com/yourusername/mac-display-control.git
+git clone https://github.com/hoainam12k/mac-display-control.git
 cd mac-display-control
 
 # Build
