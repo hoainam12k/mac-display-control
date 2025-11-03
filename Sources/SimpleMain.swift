@@ -1,5 +1,10 @@
 import Foundation
 import CoreGraphics
+import IOKit.pwr_mgt
+
+// IOKit message constants
+private let kIOMessageSystemWillPowerOn: UInt32 = 0xe0000320
+private let kIOMessageSystemHasPoweredOn: UInt32 = 0xe0000300
 
 @main
 struct CLI {
@@ -11,17 +16,23 @@ struct CLI {
 // Simple CLI without ArgumentParser for testing
 func printHelp() {
     print("""
-    mac-monitors-control - Control macOS displays
+    mac-display-control - Control macOS displays
 
     Usage:
-      list              List all connected displays
-      enable <id>       Enable a display
+      list              List all connected displays with status
+      enable <id>       Enable a display (reconnect cable if it fails)
       disable <id>      Disable a display (add --save to persist)
-      status            Show current configuration
+      main <id>         Set display as the main display
+      forget <id>       Remove display from disabled list (without enabling)
       restore           Apply saved configuration
-      install           Install LaunchAgent
+      monitor           Run continuous monitoring daemon (auto-restore on changes)
+      install           Install LaunchAgent for monitoring at login
+                        Add --restore-only to only run restore at login (no monitoring)
       uninstall         Uninstall LaunchAgent
       help              Show this help
+
+    Note: Once disabled, displays may need to be physically reconnected
+          or macOS restarted to enable them again.
     """)
 }
 
@@ -51,10 +62,22 @@ func run() {
         }
         let save = args.contains("--save") || args.contains("-s")
         disable(displayID: displayID, save: save)
-    case "status":
-        status()
+    case "main":
+        guard args.count >= 3, let displayID = UInt32(args[2]) else {
+            print("Error: Display ID required")
+            exit(1)
+        }
+        setMain(displayID: displayID)
+    case "forget":
+        guard args.count >= 3, let displayID = UInt32(args[2]) else {
+            print("Error: Display ID required")
+            exit(1)
+        }
+        forget(displayID: displayID)
     case "restore":
         restore()
+    case "monitor":
+        monitor()
     case "install":
         install()
     case "uninstall":
@@ -70,26 +93,53 @@ func run() {
 
 func list() {
     let displays = DisplayManager.getDisplayList()
+    let config = ConfigManager.loadConfig()
 
-    if displays.isEmpty {
+    if displays.isEmpty && config.disabledDisplayIDs.isEmpty {
         print("No displays found")
         return
     }
 
     print("\nConnected Displays:")
     print("==================")
+
+    // Show visible displays
     for display in displays {
-        print(display.description)
+        let willBeDisabled = config.disabledDisplayIDs.contains(display.id)
+        let status = display.isActive ? "enabled" : "disabled"
+        let persistNote = willBeDisabled ? " → will be disabled at startup" : ""
+
+        print("\(display.description)")
+        print("  Status: \(status)\(persistNote)")
     }
+
+    // Show disabled displays that are not currently visible
+    let visibleIDs = Set(displays.map { $0.id })
+    let hiddenDisabledIDs = config.disabledDisplayIDs.filter { !visibleIDs.contains($0) }
+
+    if !hiddenDisabledIDs.isEmpty {
+        print("\nHidden/Disabled Displays:")
+        print("-------------------------")
+        for displayID in hiddenDisabledIDs {
+            print("Display \(displayID): [currently disabled/hidden]")
+            print("  Status: disabled (not visible to macOS)")
+            print("  To enable: ./mac-monitors-control enable \(displayID)")
+        }
+    }
+
+    // Show configuration summary if there are saved settings
+    if !config.disabledDisplayIDs.isEmpty {
+        print("\nSaved Configuration:")
+        print("-------------------")
+        print("Displays to disable at startup: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+        print("Config file: \(ConfigManager.getConfigPath())")
+    }
+
     print()
 }
 
 func enable(displayID: UInt32) {
-    guard DisplayManager.displayExists(displayID: displayID) else {
-        print("Error: Display \(displayID) not found")
-        exit(1)
-    }
-
+    // Try to enable even if not currently visible (it might be disabled)
     print("Enabling display \(displayID)...")
 
     if DisplayManager.enableDisplay(displayID: displayID) {
@@ -101,7 +151,13 @@ func enable(displayID: UInt32) {
             print("Warning: Failed to update config: \(error)")
         }
     } else {
-        print("✗ Failed to enable display \(displayID)")
+        // Check if it's in the disabled list
+        if ConfigManager.isDisplayDisabled(displayID: displayID) {
+            print("⚠ Display \(displayID) is in the disabled list but could not be enabled")
+            print("  This display may need to be physically reconnected or require a restart")
+        } else {
+            print("✗ Display \(displayID) not found or could not be enabled")
+        }
         exit(1)
     }
 }
@@ -132,30 +188,145 @@ func disable(displayID: UInt32, save: Bool) {
     }
 }
 
-func status() {
-    let displays = DisplayManager.getDisplayList()
-    let config = ConfigManager.loadConfig()
-
-    print("\nCurrent Display Status:")
-    print("======================")
-    for display in displays {
-        let willBeDisabled = config.disabledDisplayIDs.contains(display.id)
-        let status = display.isActive ? "enabled" : "disabled"
-        let persistNote = willBeDisabled ? " [will be disabled at startup]" : ""
-        print("Display \(display.id): \(display.name) - \(status)\(persistNote)")
+func setMain(displayID: UInt32) {
+    guard DisplayManager.displayExists(displayID: displayID) else {
+        print("Error: Display \(displayID) not found")
+        exit(1)
     }
 
-    if !config.disabledDisplayIDs.isEmpty {
-        print("\nSaved Configuration:")
-        print("===================")
-        print("Displays to disable at startup: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
-        print("Config file: \(ConfigManager.getConfigPath())")
+    print("Setting display \(displayID) as main display...")
+
+    if DisplayManager.setMainDisplay(displayID: displayID) {
+        print("✓ Display \(displayID) is now the main display")
+    } else {
+        print("✗ Failed to set display \(displayID) as main display")
+        exit(1)
     }
-    print()
+}
+
+func forget(displayID: UInt32) {
+    if ConfigManager.isDisplayDisabled(displayID: displayID) {
+        do {
+            try ConfigManager.removeDisabledDisplay(displayID: displayID)
+            print("✓ Display \(displayID) removed from disabled list")
+            print("  Note: The display is still offline. Reconnect the cable or restart to see it again.")
+        } catch {
+            print("Error: Failed to update config: \(error)")
+            exit(1)
+        }
+    } else {
+        print("Display \(displayID) is not in the disabled list")
+    }
 }
 
 func restore() {
     ConfigManager.applyConfig()
+}
+
+func monitor() {
+    print("Starting display monitor daemon...")
+    print("Monitoring for screen wake/unlock events to restore display configuration.")
+    print("Press Ctrl+C to stop.\n")
+
+    let config = ConfigManager.loadConfig()
+
+    if config.disabledDisplayIDs.isEmpty {
+        print("⚠ Warning: No displays configured to be disabled.")
+        print("Use 'disable <id> --save' to save display preferences first.")
+        return
+    }
+
+    print("Monitoring displays: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+    print("Configuration will be restored after screen wake/unlock events.\n")
+
+    // Set up wake notification
+    var notificationPort: IONotificationPortRef?
+    var notifier: io_object_t = 0
+
+    let runLoop = CFRunLoopGetCurrent()
+
+    // Create a notification port and add it to the run loop
+    notificationPort = IONotificationPortCreate(kIOMainPortDefault)
+    guard let port = notificationPort else {
+        print("Error: Failed to create notification port")
+        return
+    }
+
+    CFRunLoopAddSource(runLoop, IONotificationPortGetRunLoopSource(port).takeUnretainedValue(), .defaultMode)
+
+    // Callback for wake events
+    let callback: IOServiceInterestCallback = { (refcon, service, messageType, messageArgument) in
+        if messageType == kIOMessageSystemWillPowerOn || messageType == kIOMessageSystemHasPoweredOn {
+            let timestamp = getTimestamp()
+            print("[\(timestamp)] Screen wake detected, restoring display configuration...")
+
+            // Wait a moment for displays to initialize
+            sleep(2)
+
+            // Apply the saved configuration
+            ConfigManager.applyConfig()
+
+            print("[\(timestamp)] Configuration restored")
+        }
+    }
+
+    // Register for sleep/wake notifications
+    let service = IOServiceGetMatchingService(kIOMainPortDefault,
+                                              IOServiceMatching("IODisplayWrangler"))
+
+    if service == 0 {
+        print("Error: Failed to get IODisplayWrangler service")
+        IONotificationPortDestroy(port)
+        return
+    }
+
+    let result = IOServiceAddInterestNotification(port, service,
+                                                  kIOGeneralInterest,
+                                                  callback, nil, &notifier)
+
+    IOObjectRelease(service)
+
+    if result != KERN_SUCCESS {
+        print("Error: Failed to register for wake notifications")
+        IONotificationPortDestroy(port)
+        return
+    }
+
+    print("[\(timestamp())] Monitor active - running silent restore every 5 seconds...")
+    print("This will catch any displays that macOS re-enables.\n")
+
+    // Simple approach: just run aggressive restore periodically (silently)
+    DispatchQueue.global(qos: .background).async {
+        var restoreCount = 0
+        while true {
+            sleep(5)
+            restoreCount += 1
+
+            // Run aggressive restore (no output unless there's an issue)
+            ConfigManager.applyConfigAggressive()
+
+            // Log status every minute
+            if restoreCount % 12 == 0 {
+                let timestamp = getTimestamp()
+                print("[\(timestamp)] Monitor active - \(restoreCount) restore attempts completed")
+            }
+        }
+    }
+
+    // Run the run loop
+    CFRunLoopRun()
+}
+
+func getTimestamp() -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter.string(from: Date())
+}
+
+func timestamp() -> String {
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter.string(from: Date())
 }
 
 func install() {
@@ -163,7 +334,11 @@ func install() {
         .appendingPathComponent("Library")
         .appendingPathComponent("LaunchAgents")
 
-    let plistPath = launchAgentDir.appendingPathComponent("com.mac-monitors-control.plist")
+    let plistPath = launchAgentDir.appendingPathComponent("com.mac-display-control.plist")
+
+    // Check for --restore-only flag
+    let args = CommandLine.arguments
+    let restoreOnly = args.contains("--restore-only")
 
     // Get the path to the current executable
     let executablePath: String
@@ -175,26 +350,30 @@ func install() {
         executablePath = "\(currentDir)/\(path)"
     }
 
+    // Choose command based on mode
+    let command = restoreOnly ? "restore" : "monitor"
+    let keepAlive = restoreOnly ? "false" : "true"
+
     let plistContent = """
     <?xml version="1.0" encoding="UTF-8"?>
     <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
     <plist version="1.0">
     <dict>
         <key>Label</key>
-        <string>com.mac-monitors-control</string>
+        <string>com.mac-display-control</string>
         <key>ProgramArguments</key>
         <array>
             <string>\(executablePath)</string>
-            <string>restore</string>
+            <string>\(command)</string>
         </array>
         <key>RunAtLoad</key>
         <true/>
         <key>KeepAlive</key>
-        <false/>
+        <\(keepAlive)/>
         <key>StandardOutPath</key>
-        <string>/tmp/mac-monitors-control.log</string>
+        <string>/tmp/mac-display-control.log</string>
         <key>StandardErrorPath</key>
-        <string>/tmp/mac-monitors-control.error.log</string>
+        <string>/tmp/mac-display-control.error.log</string>
     </dict>
     </plist>
     """
@@ -223,10 +402,21 @@ func install() {
 
         if task.terminationStatus == 0 {
             print("✓ LaunchAgent loaded successfully")
-            print("\nThe tool will now run automatically at login to restore your display configuration.")
+
+            if restoreOnly {
+                print("\nRestore-only mode enabled.")
+                print("Your display configuration will be restored once at login.")
+                print("\nNote: macOS may re-enable displays after unlock/wake.")
+                print("To enable continuous monitoring, reinstall without --restore-only flag.")
+            } else {
+                print("\nMonitoring mode enabled.")
+                print("The monitoring daemon will run continuously in the background.")
+                print("It will automatically re-disable displays if macOS re-enables them (e.g., after unlock).")
+                print("\nView logs: tail -f /tmp/mac-display-control.log")
+            }
         } else {
             print("⚠ Warning: Failed to load LaunchAgent (may already be loaded)")
-            print("Try uninstalling first with: mac-monitors-control uninstall")
+            print("Try uninstalling first with: mac-display-control uninstall")
         }
     } catch {
         print("Error: \(error)")
@@ -239,13 +429,13 @@ func uninstall() {
         .appendingPathComponent("Library")
         .appendingPathComponent("LaunchAgents")
 
-    let plistPath = launchAgentDir.appendingPathComponent("com.mac-monitors-control.plist")
+    let plistPath = launchAgentDir.appendingPathComponent("com.mac-display-control.plist")
 
     do {
         // Unload the LaunchAgent
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/bin/launchctl")
-        task.arguments = ["bootout", "gui/\(getuid())/com.mac-monitors-control"]
+        task.arguments = ["bootout", "gui/\(getuid())/com.mac-display-control"]
 
         try task.run()
         task.waitUntilExit()

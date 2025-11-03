@@ -26,7 +26,7 @@ macOS doesn't provide a native way to disable external displays without physical
 ### Compile
 
 ```bash
-swiftc -o mac-monitors-control \
+swiftc -o mac-display-control \
   Sources/SimpleMain.swift \
   Sources/DisplayControl/DisplayManager.swift \
   Sources/Config/ConfigManager.swift \
@@ -39,8 +39,8 @@ swiftc -o mac-monitors-control \
 Or use the provided build directory:
 
 ```bash
-# The compiled binary is in .build/mac-monitors-control
-.build/mac-monitors-control help
+# The compiled binary is in .build/mac-display-control
+./mac-display-control help
 ```
 
 ## Usage
@@ -48,7 +48,7 @@ Or use the provided build directory:
 ### List Displays
 
 ```bash
-./mac-monitors-control list
+./mac-display-control list
 ```
 
 Output example:
@@ -56,61 +56,71 @@ Output example:
 Connected Displays:
 ==================
 Display 4: Built-in Display [main, built-in]
-Display 37038190: Dell U2720Q
+  Status: enabled
+Display 5: Dell U2720Q
+  Status: enabled → will be disabled at startup
+
+Saved Configuration:
+-------------------
+Displays to disable at startup: 5
+Config file: /Users/username/.config/mac-display-control/config.json
 ```
+
+The `list` command shows:
+- All connected displays with their IDs
+- Current status (enabled/disabled)
+- Whether they will be automatically disabled at startup
+- Configuration file location (if any displays are configured)
 
 ### Disable a Display
 
 ```bash
-# Temporarily disable display 37038190
-./mac-monitors-control disable 37038190
+# Temporarily disable display 5
+./mac-display-control disable 5
 
 # Disable and save configuration (will re-apply at startup)
-./mac-monitors-control disable 37038190 --save
+./mac-display-control disable 5 --save
 ```
 
 ### Enable a Display
 
 ```bash
-./mac-monitors-control enable 37038190
+./mac-display-control enable 5
 ```
-
-### Check Status
-
-```bash
-./mac-monitors-control status
-```
-
-Output shows:
-- Current display states (enabled/disabled)
-- Saved configurations that will apply at startup
-- Config file location
 
 ### Restore Saved Configuration
 
 ```bash
-./mac-monitors-control restore
+./mac-display-control restore
 ```
 
 This applies all saved display configurations (useful for testing before installing the LaunchAgent).
 
 ### Install LaunchAgent
 
+**Monitoring Mode (Default - Recommended):**
 ```bash
-./mac-monitors-control install
+./mac-display-control install
 ```
 
 This will:
-1. Create a LaunchAgent plist at `~/Library/LaunchAgents/com.mac-monitors-control.plist`
+1. Create a LaunchAgent plist at `~/Library/LaunchAgents/com.mac-display-control.plist`
 2. Load the LaunchAgent using `launchctl`
-3. Configure it to run at login
+3. Run a continuous monitoring daemon in the background
 
-After installation, your display configuration will automatically restore every time you log in.
+The monitoring daemon automatically re-disables displays if macOS re-enables them (e.g., after screen unlock/wake). This ensures your configuration stays active throughout your session.
+
+**Restore-Only Mode (Login Only):**
+```bash
+./mac-display-control install --restore-only
+```
+
+This mode only restores your display configuration once at login, without continuous monitoring. macOS may re-enable displays after unlock/wake events.
 
 ### Uninstall LaunchAgent
 
 ```bash
-./mac-monitors-control uninstall
+./mac-display-control uninstall
 ```
 
 This removes the LaunchAgent and stops automatic configuration restoration.
@@ -128,28 +138,37 @@ Key safety features:
 
 ### Configuration Persistence
 
-Display configurations are saved to `~/.config/mac-monitors-control/config.json`:
+Display configurations are saved to `~/.config/mac-display-control/config.json`:
 
 ```json
 {
-  "disabledDisplayIDs": [37038190, 37038191]
+  "disabledDisplayIDs": [5, 37038191]
 }
 ```
 
-### LaunchAgent
+### LaunchAgent & Monitoring
 
-The LaunchAgent runs `mac-monitors-control restore` at login, automatically applying your saved display configuration.
+**Monitoring Mode (Default):**
+The LaunchAgent runs `mac-display-control monitor` at login, which:
+- Applies your saved configuration immediately
+- Continues running silently in the background
+- Checks every 5 seconds if configured displays are active
+- Automatically re-disables them if macOS re-enables them (e.g., after unlock/wake)
+- Uses ~0% CPU when idle, minimal memory (~5MB)
 
-Plist location: `~/Library/LaunchAgents/com.mac-monitors-control.plist`
+**Restore-Only Mode:**
+The LaunchAgent runs `mac-display-control restore` once at login, then exits.
+
+Plist location: `~/Library/LaunchAgents/com.mac-display-control.plist`
 Log files:
-- stdout: `/tmp/mac-monitors-control.log`
-- stderr: `/tmp/mac-monitors-control.error.log`
+- stdout: `/tmp/mac-display-control.log`
+- stderr: `/tmp/mac-display-control.error.log`
 
 ## Installation for Daily Use
 
 1. Build the tool:
    ```bash
-   swiftc -o mac-monitors-control \
+   swiftc -o mac-display-control \
      Sources/SimpleMain.swift \
      Sources/DisplayControl/DisplayManager.swift \
      Sources/Config/ConfigManager.swift \
@@ -161,21 +180,21 @@ Log files:
 
 2. Move to a permanent location:
    ```bash
-   sudo cp mac-monitors-control /usr/local/bin/
+   sudo cp mac-display-control /usr/local/bin/
    ```
 
 3. Configure your displays:
    ```bash
    # List displays to get IDs
-   mac-monitors-control list
+   mac-display-control list
 
    # Disable the displays you want (use --save to persist)
-   mac-monitors-control disable <DISPLAY_ID> --save
+   mac-display-control disable <DISPLAY_ID> --save
    ```
 
 4. Install the LaunchAgent:
    ```bash
-   mac-monitors-control install
+   mac-display-control install
    ```
 
 Now your display configuration will automatically apply at every login!
@@ -197,18 +216,23 @@ This means the private API is not available on your macOS version. The API is av
 
 Check the log files:
 ```bash
-cat /tmp/mac-monitors-control.log
-cat /tmp/mac-monitors-control.error.log
+cat /tmp/mac-display-control.log
+cat /tmp/mac-display-control.error.log
 ```
 
 Verify the LaunchAgent is loaded:
 ```bash
-launchctl list | grep mac-monitors-control
+launchctl list | grep mac-display-control
 ```
 
-### Display comes back on after sleep
+### Display comes back on after unlock/wake
 
-This is a macOS behavior. The LaunchAgent only runs at login. You may need to manually run `mac-monitors-control restore` after waking from sleep, or create an additional automation using tools like Hammerspoon or BetterTouchTool.
+If you installed in **monitoring mode** (default), the daemon automatically re-disables displays within 5 seconds.
+
+If you installed with `--restore-only`, macOS may re-enable displays after unlock/wake. Solutions:
+- Reinstall without `--restore-only` flag for automatic monitoring
+- Manually run `mac-display-control restore` after waking
+- Create automation using tools like Hammerspoon or BetterTouchTool
 
 ## Technical Details
 
@@ -241,7 +265,7 @@ Sources/
 - Uses private APIs (may break in future macOS versions)
 - Cannot physically power off displays (only tells macOS to not use them)
 - Requires user to be logged in (LaunchAgent runs at login, not boot)
-- Display configuration doesn't survive sleep/wake cycles automatically
+- Monitoring mode uses minimal CPU (~0%) but runs continuously in the background
 
 ## License
 

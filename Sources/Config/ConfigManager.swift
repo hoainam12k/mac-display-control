@@ -11,7 +11,7 @@ public struct DisplayConfig: Codable {
 public class ConfigManager {
     private static let configDirectory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config")
-        .appendingPathComponent("mac-monitors-control")
+        .appendingPathComponent("mac-display-control")
 
     private static let configFilePath = configDirectory.appendingPathComponent("config.json")
 
@@ -100,6 +100,21 @@ public class ConfigManager {
             } else {
                 print("⊗ Display \(displayID) not found (may be disconnected)")
             }
+        }
+    }
+
+    // Apply configuration aggressively - try to disable even if display isn't visible
+    public static func applyConfigAggressive() {
+        let config = loadConfig()
+
+        guard !config.disabledDisplayIDs.isEmpty else {
+            return
+        }
+
+        for displayID in config.disabledDisplayIDs {
+            // Try to disable without checking if it exists first
+            // Failures are silently ignored (display truly doesn't exist)
+            _ = DisplayManager.disableDisplay(displayID: displayID, silent: true)
         }
     }
 }

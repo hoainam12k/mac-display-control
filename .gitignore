@@ -9,7 +9,22 @@ DerivedData/
 .netrc
 
 # Build artifacts
+mac-display-control
 mac-monitors-control
 *.o
 *.swiftmodule
 *.swiftdoc
+
+# Test and debug files
+check-positions.sh
+debug-displays
+debug-displays.swift
+debug-display-info
+debug-display-info.swift
+show-positions
+show-positions.swift
+test-positions.swift
+
+# Distribution packages
+*.tar.gz
+*.zip

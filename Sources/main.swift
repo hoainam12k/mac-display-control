@@ -8,7 +8,7 @@ struct MonitorControl: ParsableCommand {
         commandName: "mac-monitors-control",
         abstract: "Control macOS displays - enable, disable, and persist display configurations",
         version: "1.0.0",
-        subcommands: [List.self, Enable.self, Disable.self, Status.self, Restore.self, Install.self, Uninstall.self],
+        subcommands: [List.self, Enable.self, Disable.self, Restore.self, Install.self, Uninstall.self],
         defaultSubcommand: List.self
     )
 }
@@ -17,11 +17,12 @@ struct MonitorControl: ParsableCommand {
 extension MonitorControl {
     struct List: ParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "List all connected displays"
+            abstract: "List all connected displays with status"
         )
 
         func run() {
             let displays = DisplayManager.getDisplayList()
+            let config = ConfigManager.loadConfig()
 
             if displays.isEmpty {
                 print("No displays found")
@@ -31,8 +32,22 @@ extension MonitorControl {
             print("\nConnected Displays:")
             print("==================")
             for display in displays {
-                print(display.description)
+                let willBeDisabled = config.disabledDisplayIDs.contains(display.id)
+                let status = display.isActive ? "enabled" : "disabled"
+                let persistNote = willBeDisabled ? " → will be disabled at startup" : ""
+
+                print("\(display.description)")
+                print("  Status: \(status)\(persistNote)")
             }
+
+            // Show configuration summary if there are saved settings
+            if !config.disabledDisplayIDs.isEmpty {
+                print("\nSaved Configuration:")
+                print("-------------------")
+                print("Displays to disable at startup: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+                print("Config file: \(ConfigManager.getConfigPath())")
+            }
+
             print()
         }
     }
@@ -101,37 +116,6 @@ extension MonitorControl {
                 print("✗ Failed to disable display \(displayID)")
                 throw ExitCode.failure
             }
-        }
-    }
-}
-
-// MARK: - Status Command
-extension MonitorControl {
-    struct Status: ParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Show current configuration and status"
-        )
-
-        func run() {
-            let displays = DisplayManager.getDisplayList()
-            let config = ConfigManager.loadConfig()
-
-            print("\nCurrent Display Status:")
-            print("======================")
-            for display in displays {
-                let willBeDisabled = config.disabledDisplayIDs.contains(display.id)
-                let status = display.isActive ? "enabled" : "disabled"
-                let persistNote = willBeDisabled ? " [will be disabled at startup]" : ""
-                print("Display \(display.id): \(display.name) - \(status)\(persistNote)")
-            }
-
-            if !config.disabledDisplayIDs.isEmpty {
-                print("\nSaved Configuration:")
-                print("===================")
-                print("Displays to disable at startup: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
-                print("Config file: \(ConfigManager.getConfigPath())")
-            }
-            print()
         }
     }
 }
