@@ -2,6 +2,30 @@ import Foundation
 import CoreGraphics
 import IOKit
 
+// Persistent identifier for a display that survives restarts
+public struct DisplayIdentifier: Codable, Equatable {
+    let vendorID: UInt32
+    let modelID: UInt32
+    let serialNumber: UInt32
+    let isBuiltin: Bool
+    let name: String
+
+    public init(vendorID: UInt32, modelID: UInt32, serialNumber: UInt32, isBuiltin: Bool, name: String) {
+        self.vendorID = vendorID
+        self.modelID = modelID
+        self.serialNumber = serialNumber
+        self.isBuiltin = isBuiltin
+        self.name = name
+    }
+
+    var description: String {
+        if isBuiltin {
+            return "\(name) [Built-in]"
+        }
+        return "\(name) (Vendor: 0x\(String(vendorID, radix: 16)), Model: 0x\(String(modelID, radix: 16)), S/N: \(serialNumber))"
+    }
+}
+
 public struct DisplayInfo: Codable {
     let id: UInt32
     let name: String
@@ -9,6 +33,7 @@ public struct DisplayInfo: Codable {
     let isOnline: Bool
     let isActive: Bool
     let isBuiltin: Bool
+    let identifier: DisplayIdentifier
 
     var description: String {
         var flags: [String] = []
@@ -53,6 +78,7 @@ public class DisplayManager {
         for displayID in allDisplayIDs {
             let name = getDisplayName(displayID: displayID)
             let isBuiltin = CGDisplayIsBuiltin(displayID) != 0
+            let identifier = getDisplayIdentifier(displayID: displayID)
 
             let info = DisplayInfo(
                 id: displayID,
@@ -60,13 +86,53 @@ public class DisplayManager {
                 isMain: displayID == mainDisplayID,
                 isOnline: CGDisplayIsOnline(displayID) != 0,
                 isActive: CGDisplayIsActive(displayID) != 0,
-                isBuiltin: isBuiltin
+                isBuiltin: isBuiltin,
+                identifier: identifier
             )
             displayInfos.append(info)
         }
 
         // Sort by display ID for consistent ordering
         return displayInfos.sorted { $0.id < $1.id }
+    }
+
+    // Get persistent identifier for a display
+    public static func getDisplayIdentifier(displayID: CGDirectDisplayID) -> DisplayIdentifier {
+        let isBuiltin = CGDisplayIsBuiltin(displayID) != 0
+        let vendorID = CGDisplayVendorNumber(displayID)
+        let modelID = CGDisplayModelNumber(displayID)
+        let serialNumber = CGDisplaySerialNumber(displayID)
+        let name = getDisplayName(displayID: displayID)
+
+        return DisplayIdentifier(
+            vendorID: vendorID,
+            modelID: modelID,
+            serialNumber: serialNumber,
+            isBuiltin: isBuiltin,
+            name: name
+        )
+    }
+
+    // Find a display by its persistent identifier
+    public static func findDisplayByIdentifier(_ identifier: DisplayIdentifier) -> CGDirectDisplayID? {
+        let displays = getDisplayList()
+
+        // First try exact match (including serial number)
+        if let match = displays.first(where: { $0.identifier == identifier }) {
+            return match.id
+        }
+
+        // If no exact match, try matching without serial number
+        // (some displays report serial number as 0 or it may change)
+        if let match = displays.first(where: {
+            $0.identifier.vendorID == identifier.vendorID &&
+            $0.identifier.modelID == identifier.modelID &&
+            $0.identifier.isBuiltin == identifier.isBuiltin
+        }) {
+            return match.id
+        }
+
+        return nil
     }
 
     // Get display name from IOKit

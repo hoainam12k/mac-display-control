@@ -6,10 +6,12 @@ A native Swift command-line tool to programmatically enable/disable macOS displa
 
 - List all connected displays with their IDs and status
 - Enable/disable specific displays by ID
+- **Persistent display identification** - Displays are tracked by hardware identifiers, so configurations work correctly even when macOS assigns different display IDs after restarts
 - Save display configurations to auto-apply at system startup
 - Built-in LaunchAgent installer for automatic configuration restoration
 - Safety checks to prevent disabling the last active display
 - Configuration persistence via JSON config file
+- **Automatic migration** from legacy display ID-based configs
 
 ## Why This Tool?
 
@@ -150,13 +152,26 @@ Key safety features:
 
 ### Configuration Persistence
 
-Display configurations are saved to `~/.config/mac-display-control/config.json`:
+Display configurations are saved to `~/.config/mac-display-control/config.json`.
 
+**NEW in v1.1:** Displays are now identified by their persistent hardware identifiers (vendor ID, model ID, serial number) rather than just display IDs. This means your configuration will work correctly even when macOS assigns different display IDs after a restart.
+
+Example config format:
 ```json
 {
-  "disabledDisplayIDs": [5, 37038191]
+  "disabledDisplays": [
+    {
+      "vendorID": 4268,
+      "modelID": 16973,
+      "serialNumber": 0,
+      "isBuiltin": false,
+      "name": "Dell U2720Q"
+    }
+  ]
 }
 ```
+
+**Automatic Migration:** If you have an old config file with the legacy `disabledDisplayIDs` format, it will be automatically migrated to the new format the first time you run the tool.
 
 ### LaunchAgent & Monitoring
 

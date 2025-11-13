@@ -32,7 +32,7 @@ extension MonitorControl {
             print("\nConnected Displays:")
             print("==================")
             for display in displays {
-                let willBeDisabled = config.disabledDisplayIDs.contains(display.id)
+                let willBeDisabled = config.disabledDisplays.contains(where: { $0 == display.identifier })
                 let status = display.isActive ? "enabled" : "disabled"
                 let persistNote = willBeDisabled ? " → will be disabled at startup" : ""
 
@@ -41,10 +41,13 @@ extension MonitorControl {
             }
 
             // Show configuration summary if there are saved settings
-            if !config.disabledDisplayIDs.isEmpty {
+            if !config.disabledDisplays.isEmpty {
                 print("\nSaved Configuration:")
                 print("-------------------")
-                print("Displays to disable at startup: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+                print("Displays to disable at startup:")
+                for identifier in config.disabledDisplays {
+                    print("  - \(identifier.name)")
+                }
                 print("Config file: \(ConfigManager.getConfigPath())")
             }
 

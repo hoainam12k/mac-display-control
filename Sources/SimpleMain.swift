@@ -95,7 +95,7 @@ func list() {
     let displays = DisplayManager.getDisplayList()
     let config = ConfigManager.loadConfig()
 
-    if displays.isEmpty && config.disabledDisplayIDs.isEmpty {
+    if displays.isEmpty && config.disabledDisplays.isEmpty {
         print("No displays found")
         return
     }
@@ -105,7 +105,7 @@ func list() {
 
     // Show visible displays
     for display in displays {
-        let willBeDisabled = config.disabledDisplayIDs.contains(display.id)
+        let willBeDisabled = config.disabledDisplays.contains(where: { $0 == display.identifier })
         let status = display.isActive ? "enabled" : "disabled"
         let persistNote = willBeDisabled ? " → will be disabled at startup" : ""
 
@@ -114,24 +114,29 @@ func list() {
     }
 
     // Show disabled displays that are not currently visible
-    let visibleIDs = Set(displays.map { $0.id })
-    let hiddenDisabledIDs = config.disabledDisplayIDs.filter { !visibleIDs.contains($0) }
+    let visibleIdentifiers = Set(displays.map { $0.identifier })
+    let hiddenDisabledDisplays = config.disabledDisplays.filter { identifier in
+        !visibleIdentifiers.contains(identifier)
+    }
 
-    if !hiddenDisabledIDs.isEmpty {
+    if !hiddenDisabledDisplays.isEmpty {
         print("\nHidden/Disabled Displays:")
         print("-------------------------")
-        for displayID in hiddenDisabledIDs {
-            print("Display \(displayID): [currently disabled/hidden]")
+        for identifier in hiddenDisabledDisplays {
+            print("\(identifier.description)")
             print("  Status: disabled (not visible to macOS)")
-            print("  To enable: ./mac-monitors-control enable \(displayID)")
+            print("  Note: Display may need to be physically reconnected or macOS restarted")
         }
     }
 
     // Show configuration summary if there are saved settings
-    if !config.disabledDisplayIDs.isEmpty {
+    if !config.disabledDisplays.isEmpty {
         print("\nSaved Configuration:")
         print("-------------------")
-        print("Displays to disable at startup: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+        print("Displays to disable at startup:")
+        for identifier in config.disabledDisplays {
+            print("  - \(identifier.name)")
+        }
         print("Config file: \(ConfigManager.getConfigPath())")
     }
 
@@ -230,13 +235,16 @@ func monitor() {
 
     let config = ConfigManager.loadConfig()
 
-    if config.disabledDisplayIDs.isEmpty {
+    if config.disabledDisplays.isEmpty {
         print("⚠ Warning: No displays configured to be disabled.")
         print("Use 'disable <id> --save' to save display preferences first.")
         return
     }
 
-    print("Monitoring displays: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+    print("Monitoring displays:")
+    for identifier in config.disabledDisplays {
+        print("  - \(identifier.name)")
+    }
     print("Configuration will be restored after screen wake/unlock events.\n")
 
     // Set up wake notification

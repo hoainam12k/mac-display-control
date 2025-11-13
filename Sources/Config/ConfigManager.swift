@@ -1,10 +1,21 @@
 import Foundation
 
 public struct DisplayConfig: Codable {
-    var disabledDisplayIDs: [UInt32]
+    // New format: store persistent display identifiers
+    var disabledDisplays: [DisplayIdentifier]
 
-    public init(disabledDisplayIDs: [UInt32] = []) {
+    // Legacy format: keep for backward compatibility
+    var disabledDisplayIDs: [UInt32]?
+
+    public init(disabledDisplays: [DisplayIdentifier] = []) {
+        self.disabledDisplays = disabledDisplays
+        self.disabledDisplayIDs = nil
+    }
+
+    // Legacy initializer for backward compatibility
+    public init(disabledDisplayIDs: [UInt32]) {
         self.disabledDisplayIDs = disabledDisplayIDs
+        self.disabledDisplays = []
     }
 }
 
@@ -34,7 +45,33 @@ public class ConfigManager {
 
         do {
             let data = try Data(contentsOf: configFilePath)
-            let config = try JSONDecoder().decode(DisplayConfig.self, from: data)
+            var config = try JSONDecoder().decode(DisplayConfig.self, from: data)
+
+            // Migrate legacy format to new format
+            if let legacyIDs = config.disabledDisplayIDs, !legacyIDs.isEmpty {
+                print("Migrating legacy display configuration to new format...")
+
+                // Try to map legacy display IDs to current display identifiers
+                let currentDisplays = DisplayManager.getDisplayList()
+                var migratedIdentifiers: [DisplayIdentifier] = []
+
+                for legacyID in legacyIDs {
+                    if let display = currentDisplays.first(where: { $0.id == legacyID }) {
+                        migratedIdentifiers.append(display.identifier)
+                        print("  Migrated display \(legacyID) -> \(display.identifier.description)")
+                    } else {
+                        print("  Warning: Display \(legacyID) not found, skipping")
+                    }
+                }
+
+                config.disabledDisplays = migratedIdentifiers
+                config.disabledDisplayIDs = nil
+
+                // Save the migrated config
+                try? saveConfig(config)
+                print("Migration complete!")
+            }
+
             return config
         } catch {
             print("Warning: Failed to load config: \(error.localizedDescription)")
@@ -57,48 +94,68 @@ public class ConfigManager {
         return configFilePath.path
     }
 
-    // Add display to disabled list
-    public static func addDisabledDisplay(displayID: UInt32) throws {
+    // Add display to disabled list (new identifier-based method)
+    public static func addDisabledDisplay(identifier: DisplayIdentifier) throws {
         var config = loadConfig()
-        if !config.disabledDisplayIDs.contains(displayID) {
-            config.disabledDisplayIDs.append(displayID)
+        if !config.disabledDisplays.contains(where: { $0 == identifier }) {
+            config.disabledDisplays.append(identifier)
             try saveConfig(config)
         }
     }
 
-    // Remove display from disabled list
-    public static func removeDisabledDisplay(displayID: UInt32) throws {
+    // Add display to disabled list (legacy ID-based method for compatibility)
+    public static func addDisabledDisplay(displayID: UInt32) throws {
+        let identifier = DisplayManager.getDisplayIdentifier(displayID: displayID)
+        try addDisabledDisplay(identifier: identifier)
+    }
+
+    // Remove display from disabled list (new identifier-based method)
+    public static func removeDisabledDisplay(identifier: DisplayIdentifier) throws {
         var config = loadConfig()
-        config.disabledDisplayIDs.removeAll { $0 == displayID }
+        config.disabledDisplays.removeAll { $0 == identifier }
         try saveConfig(config)
     }
 
-    // Check if display should be disabled
-    public static func isDisplayDisabled(displayID: UInt32) -> Bool {
+    // Remove display from disabled list (legacy ID-based method for compatibility)
+    public static func removeDisabledDisplay(displayID: UInt32) throws {
+        let identifier = DisplayManager.getDisplayIdentifier(displayID: displayID)
+        try removeDisabledDisplay(identifier: identifier)
+    }
+
+    // Check if display should be disabled (new identifier-based method)
+    public static func isDisplayDisabled(identifier: DisplayIdentifier) -> Bool {
         let config = loadConfig()
-        return config.disabledDisplayIDs.contains(displayID)
+        return config.disabledDisplays.contains(where: { $0 == identifier })
+    }
+
+    // Check if display should be disabled (legacy ID-based method for compatibility)
+    public static func isDisplayDisabled(displayID: UInt32) -> Bool {
+        let identifier = DisplayManager.getDisplayIdentifier(displayID: displayID)
+        return isDisplayDisabled(identifier: identifier)
     }
 
     // Apply saved configuration
     public static func applyConfig() {
         let config = loadConfig()
 
-        guard !config.disabledDisplayIDs.isEmpty else {
+        guard !config.disabledDisplays.isEmpty else {
             print("No saved display configurations to apply")
             return
         }
 
         print("Applying saved display configuration...")
 
-        for displayID in config.disabledDisplayIDs {
-            if DisplayManager.displayExists(displayID: displayID) {
-                if DisplayManager.disableDisplay(displayID: displayID) {
-                    print("✓ Disabled display \(displayID)")
+        for identifier in config.disabledDisplays {
+            print("Looking for display: \(identifier.description)")
+
+            if let currentID = DisplayManager.findDisplayByIdentifier(identifier) {
+                if DisplayManager.disableDisplay(displayID: currentID) {
+                    print("✓ Disabled display \(currentID): \(identifier.name)")
                 } else {
-                    print("✗ Failed to disable display \(displayID)")
+                    print("✗ Failed to disable display \(currentID): \(identifier.name)")
                 }
             } else {
-                print("⊗ Display \(displayID) not found (may be disconnected)")
+                print("⊗ Display '\(identifier.name)' not found (may be disconnected)")
             }
         }
     }
@@ -107,14 +164,16 @@ public class ConfigManager {
     public static func applyConfigAggressive() {
         let config = loadConfig()
 
-        guard !config.disabledDisplayIDs.isEmpty else {
+        guard !config.disabledDisplays.isEmpty else {
             return
         }
 
-        for displayID in config.disabledDisplayIDs {
-            // Try to disable without checking if it exists first
-            // Failures are silently ignored (display truly doesn't exist)
-            _ = DisplayManager.disableDisplay(displayID: displayID, silent: true)
+        for identifier in config.disabledDisplays {
+            // Find the current display ID for this identifier
+            if let currentID = DisplayManager.findDisplayByIdentifier(identifier) {
+                // Try to disable without verbose output
+                _ = DisplayManager.disableDisplay(displayID: currentID, silent: true)
+            }
         }
     }
 }
