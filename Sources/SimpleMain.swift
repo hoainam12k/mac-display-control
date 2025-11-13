@@ -292,23 +292,30 @@ func monitor() {
         return
     }
 
-    print("[\(timestamp())] Monitor active - running silent restore every 5 seconds...")
-    print("This will catch any displays that macOS re-enables.\n")
+    print("[\(timestamp())] Monitor daemon started")
+    print("[\(timestamp())] Monitoring displays: \(config.disabledDisplayIDs.map(String.init).joined(separator: ", "))")
+    print("[\(timestamp())] Check interval: 2 seconds")
+    print("[\(timestamp())] Logs will show when displays are disabled\n")
+    fflush(stdout)
 
-    // Simple approach: just run aggressive restore periodically (silently)
+    // Simple approach: just run aggressive restore periodically with logging
     DispatchQueue.global(qos: .background).async {
         var restoreCount = 0
         while true {
-            sleep(5)
+            sleep(2)
             restoreCount += 1
 
-            // Run aggressive restore (no output unless there's an issue)
-            ConfigManager.applyConfigAggressive()
+            // Run aggressive restore with logging enabled
+            // Enable debug mode on first check and every 5 minutes to verify config
+            let shouldDebug = (restoreCount == 1) || (restoreCount % 150 == 0)
+            ConfigManager.applyConfigAggressive(enableLogging: true, debugMode: shouldDebug)
+            fflush(stdout)
 
-            // Log status every minute
-            if restoreCount % 12 == 0 {
+            // Log status every 5 minutes (150 attempts at 2-second intervals)
+            if restoreCount % 150 == 0 {
                 let timestamp = getTimestamp()
-                print("[\(timestamp)] Monitor active - \(restoreCount) restore attempts completed")
+                print("[\(timestamp)] Monitor active - checked \(restoreCount) times (\(restoreCount * 2 / 60) minutes uptime)")
+                fflush(stdout)
             }
         }
     }

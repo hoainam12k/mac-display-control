@@ -104,17 +104,42 @@ public class ConfigManager {
     }
 
     // Apply configuration aggressively - try to disable even if display isn't visible
-    public static func applyConfigAggressive() {
+    public static func applyConfigAggressive(enableLogging: Bool = false, debugMode: Bool = false) {
         let config = loadConfig()
 
         guard !config.disabledDisplayIDs.isEmpty else {
             return
         }
 
-        for displayID in config.disabledDisplayIDs {
-            // Try to disable without checking if it exists first
-            // Failures are silently ignored (display truly doesn't exist)
-            _ = DisplayManager.disableDisplay(displayID: displayID, silent: true)
+        // Get current display list for debug purposes
+        let displays = DisplayManager.getDisplayList()
+        let presentDisplayIDs = Set(displays.filter { $0.isOnline || $0.isActive }.map { $0.id })
+        let activeDisplayIDs = Set(displays.filter { $0.isActive }.map { $0.id })
+
+        if debugMode {
+            let timestamp = getLogTimestamp()
+            print("[\(timestamp)] DEBUG: Config wants to disable: \(config.disabledDisplayIDs)")
+            print("[\(timestamp)] DEBUG: Online/present display IDs: \(Array(presentDisplayIDs).sorted())")
+            print("[\(timestamp)] DEBUG: Active display IDs: \(Array(activeDisplayIDs).sorted())")
         }
+
+        for displayID in config.disabledDisplayIDs {
+            // Always try to disable - the disable function will fail safely if display doesn't exist
+            // This is needed because macOS built-in displays disappear from CGDisplayIsOnline/Active
+            // after being disabled, even when they're re-enabled by macOS
+            let result = DisplayManager.disableDisplay(displayID: displayID, silent: true)
+
+            // Log successful disables if logging enabled
+            if enableLogging && result {
+                let timestamp = getLogTimestamp()
+                print("[\(timestamp)] ✓ Display \(displayID) was active and has been disabled")
+            }
+        }
+    }
+
+    private static func getLogTimestamp() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: Date())
     }
 }

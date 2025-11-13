@@ -220,6 +220,8 @@ public class DisplayManager {
             let completeResult = CGCompleteDisplayConfiguration(configRef, .permanently)
             if completeResult != .success {
                 CGCancelDisplayConfiguration(configRef)
+                // Silently ignore errors for non-existent displays (common in monitoring mode)
+                // Only log if explicitly requested
                 if !silent {
                     print("Error: Failed to complete display configuration")
                 }
